@@ -161,25 +161,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    let active = true;
-    const init = async () => {
-      try {
-        const status = await apiRequest<{ adminClaimed: boolean; settings?: SystemSettings }>(
-          '/api/auth/status',
-        );
-        if (!active) return;
-        setAdminClaimed(status.adminClaimed);
-        if (status.settings) setSettings(status.settings);
-      } catch {
-        // Ignore status check errors on serverless
-      } finally {
-        if (active) setStatusLoading(false);
-      }
-    };
-    void init();
-    return () => {
-      active = false;
-    };
+    setStatusLoading(false);
   }, []);
 
   const refreshData = useCallback(async () => {
