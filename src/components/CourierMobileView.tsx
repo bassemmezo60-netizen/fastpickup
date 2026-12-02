@@ -15,13 +15,8 @@ import {
   X,
 } from 'lucide-react';
 import { useLiveGps } from '../hooks/useLiveGps.ts';
-import {
-  apiRequest,
-  buildGoogleMapsDirectionsUrl,
-  formatCurrencyEGP,
-  formatTimeArabic,
-  getMissionTypeLabel,
-} from '../lib/api.ts';
+import { apiRequest, buildGoogleMapsDirectionsUrl, formatCurrencyEGP, formatTimeArabic, getMissionTypeLabel } from '../lib/api.ts';
+import { supabase } from '../lib/supabaseClient.ts';
 import type {
   AuthUser,
   DeliveryShipment,
@@ -45,6 +40,7 @@ export interface CourierProfileInfo {
   id: string;
   username: string;
   fullName: string;
+  role?: string;
   phone?: string;
   zone?: string;
   driverName?: string;
@@ -263,15 +259,21 @@ export const CourierMobileView: React.FC<CourierMobileViewProps> = ({
     }
 
     try {
-      await apiRequest('/api/attendance', {
-        method: 'POST',
-        token,
-        body: {
+      if (supabase) {
+        await supabase.from('attendance').insert({
+          id: crypto.randomUUID(),
+          user_id: activeProfile.id,
+          user_name: activeProfile.fullName,
+          user_role: activeProfile.role || 'courier',
           action,
+          timestamp: new Date().toISOString(),
           notes: activeProfile.zone ? `منطقة ${activeProfile.zone}` : '',
-          ...gpsCoords,
-        },
-      });
+          vehicle_plate: activeProfile.vehiclePlate || null,
+          lat: gpsCoords.lat ?? null,
+          lng: gpsCoords.lng ?? null,
+          location_url: gpsCoords.locationUrl ?? null,
+        });
+      }
       await onRefresh();
       setToastMsg({
         type: 'success',
