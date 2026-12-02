@@ -91,9 +91,6 @@ export default function App() {
   const [adminClaimed, setAdminClaimed] = useState(true);
   const [settings, setSettings] = useState<SystemSettings>(DEFAULT_SETTINGS);
 
-  // Session Bearer token kept strictly in React memory; HttpOnly cookie restores session across reloads
-  const [token, setToken] = useState<string | null>(null);
-  const [user, setUser] = useState<AuthUser | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   const [couriers, setCouriers] = useState<Courier[]>([]);
@@ -115,16 +112,52 @@ export default function App() {
     return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
   }, []);
 
-  const fetchAuthStatus = useCallback(async () => {
+  const [token, setToken] = useState<string | null>(() => {
     try {
-      const status = await apiRequest<{ adminClaimed: boolean; settings?: SystemSettings }>(
-        '/api/auth/status',
-      );
-      setAdminClaimed(status.adminClaimed);
-      if (status.settings) setSettings(status.settings);
-    } finally {
-      setStatusLoading(false);
+      return localStorage.getItem('fp_token');
+    } catch {
+      return null;
     }
+  });
+  const [user, setUser] = useState<AuthUser | null>(() => {
+    try {
+      const raw = localStorage.getItem('fp_user');
+      return raw ? (JSON.parse(raw) as AuthUser) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const handleAuthenticated = useCallback((newToken: string, newUser: AuthUser) => {
+    setToken(newToken);
+    setUser(newUser);
+    try {
+      localStorage.setItem('fp_token', newToken);
+      localStorage.setItem('fp_user', JSON.stringify(newUser));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const clearSessionState = useCallback((notice?: string) => {
+    setToken(null);
+    setUser(null);
+    try {
+      localStorage.removeItem('fp_token');
+      localStorage.removeItem('fp_user');
+    } catch {
+      // ignore
+    }
+    setCouriers([]);
+    setDrivers([]);
+    setEmployees([]);
+    setMerchants([]);
+    setMissions([]);
+    setDeliveries([]);
+    setAttendance([]);
+    setActivities([]);
+    setLiveBanner(null);
+    if (notice) setAuthNotice(notice);
   }, []);
 
   useEffect(() => {
@@ -137,14 +170,8 @@ export default function App() {
         if (!active) return;
         setAdminClaimed(status.adminClaimed);
         if (status.settings) setSettings(status.settings);
-
-        // Restore session seamlessly via HttpOnly fp_session cookie if present
-        const me = await apiRequest<{ token: string; user: AuthUser }>('/api/auth/me');
-        if (!active) return;
-        setToken(me.token);
-        setUser(me.user);
       } catch {
-        // Not logged in or expired session cookie; stay on LoginScreen
+        // Ignore status check errors on serverless
       } finally {
         if (active) setStatusLoading(false);
       }
@@ -317,37 +344,7 @@ export default function App() {
     };
   }, [token, user, refreshData]);
 
-  const clearSessionState = useCallback((notice?: string) => {
-    setToken(null);
-    setUser(null);
-    setCouriers([]);
-    setDrivers([]);
-    setEmployees([]);
-    setMerchants([]);
-    setMissions([]);
-    setDeliveries([]);
-    setAttendance([]);
-    setActivities([]);
-    setLiveBanner(null);
-    if (notice) setAuthNotice(notice);
-    void fetchAuthStatus();
-  }, [fetchAuthStatus]);
 
-  useEffect(() => {
-    const onExpired = (ev: Event) => {
-      const detail = (ev as CustomEvent<string>).detail;
-      clearSessionState(detail || 'انتهت صلاحية الجلسة، يرجى إعادة تسجيل الدخول مجدداً.');
-    };
-    window.addEventListener('fp-auth-expired', onExpired);
-    return () => window.removeEventListener('fp-auth-expired', onExpired);
-  }, [clearSessionState]);
-
-  const handleAuthenticated = (newToken: string, authedUser: AuthUser) => {
-    setAdminClaimed(true);
-    setAuthNotice(null);
-    setToken(newToken);
-    setUser(authedUser);
-  };
 
   const handleLogout = () => {
     setAuthNotice(null);

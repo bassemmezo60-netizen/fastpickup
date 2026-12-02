@@ -24,9 +24,6 @@ export async function apiRequest<T>(
   const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
   if (!res.ok) {
     const message = data.error || `خطأ في الاتصال بالخادم (${res.status})`;
-    if (res.status === 401 && options.token && typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('fp-auth-expired', { detail: message }));
-    }
     const err = new Error(message) as Error & { status?: number };
     err.status = res.status;
     throw err;
