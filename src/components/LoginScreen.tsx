@@ -55,7 +55,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   onAuthenticated,
 }) => {
   const [portal, setPortal] = useState<PortalTab>('staff');
-  const [username, setUsername] = useState(adminClaimed ? '' : 'admin');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('المالك ومدير العمليات');
   const [error, setError] = useState<string | null>(null);
