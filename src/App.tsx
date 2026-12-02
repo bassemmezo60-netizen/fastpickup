@@ -290,21 +290,29 @@ export default function App() {
         es.onerror = () => {
           es?.close();
           if (!cancelled) {
-            reconnectTimer = window.setTimeout(() => void connect(), 3000);
+            reconnectTimer = window.setTimeout(() => void connect(), 5000);
           }
         };
       } catch {
         if (!cancelled) {
-          reconnectTimer = window.setTimeout(() => void connect(), 4000);
+          reconnectTimer = window.setTimeout(() => void connect(), 5000);
         }
       }
     };
 
     void connect();
 
+    // Reliable background sync fallback for serverless hosting (e.g. Vercel) where SSE connections cycle periodically
+    const syncPollTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshData();
+      }
+    }, 8000);
+
     return () => {
       cancelled = true;
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      window.clearInterval(syncPollTimer);
       es?.close();
     };
   }, [token, user, refreshData]);

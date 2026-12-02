@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
   deleteDeliveryFromSupabase,
@@ -46,10 +47,19 @@ import type {
   UserRole,
 } from './types.ts';
 
-export const DATA_DIR = path.resolve(process.cwd(), 'data');
-const DB_FILE = path.join(DATA_DIR, 'fastpickup-db.json');
-export const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
+export const IS_SERVERLESS = Boolean(
+  process.env.VERCEL ||
+    process.env.VERCEL_ENV ||
+    process.env.AWS_LAMBDA_FUNCTION_NAME ||
+    process.env.NOW_REGION,
+);
 
+let activeBaseDir = IS_SERVERLESS ? path.join(os.tmpdir(), 'fastpickup') : process.cwd();
+export let DATA_DIR = path.resolve(activeBaseDir, 'data');
+let DB_FILE = path.join(DATA_DIR, 'fastpickup-db.json');
+export let UPLOADS_DIR = path.resolve(activeBaseDir, 'uploads');
+
+let inMemoryDb: DatabaseState | null = null;
 let warnedMissingTables = false;
 
 export const ALL_EMPLOYEE_PERMISSIONS: EmployeePermission[] = [
@@ -117,11 +127,27 @@ export const DEFAULT_SETTINGS: SystemSettings = {
 };
 
 function ensureDirs() {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  if (!fs.existsSync(UPLOADS_DIR)) {
-    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    if (!fs.existsSync(UPLOADS_DIR)) {
+      fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    }
+  } catch {
+    const tmpBase = path.join(os.tmpdir(), 'fastpickup');
+    if (activeBaseDir !== tmpBase) {
+      activeBaseDir = tmpBase;
+      DATA_DIR = path.resolve(activeBaseDir, 'data');
+      DB_FILE = path.join(DATA_DIR, 'fastpickup-db.json');
+      UPLOADS_DIR = path.resolve(activeBaseDir, 'uploads');
+      if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+      }
+      if (!fs.existsSync(UPLOADS_DIR)) {
+        fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+      }
+    }
   }
 }
 
@@ -168,26 +194,41 @@ function normalizeDatabaseState(parsed: Partial<DatabaseState>): DatabaseState {
 }
 
 function readDb(): DatabaseState {
+  if (inMemoryDb) {
+    return inMemoryDb;
+  }
   ensureDirs();
   if (!fs.existsSync(DB_FILE)) {
     const empty = normalizeDatabaseState({});
-    fs.writeFileSync(DB_FILE, JSON.stringify(empty, null, 2), 'utf8');
+    try {
+      fs.writeFileSync(DB_FILE, JSON.stringify(empty, null, 2), 'utf8');
+    } catch {
+      // Keep inMemoryDb active even if ephemeral disk write fails
+    }
+    inMemoryDb = empty;
     return empty;
   }
   try {
     const raw = fs.readFileSync(DB_FILE, 'utf8');
     const parsed = JSON.parse(raw) as Partial<DatabaseState>;
-    return normalizeDatabaseState(parsed);
+    inMemoryDb = normalizeDatabaseState(parsed);
+    return inMemoryDb;
   } catch {
-    return normalizeDatabaseState({});
+    inMemoryDb = normalizeDatabaseState({});
+    return inMemoryDb;
   }
 }
 
 function writeDb(state: DatabaseState, skipCloudSnapshot = false): void {
+  inMemoryDb = state;
   ensureDirs();
-  const tempFile = `${DB_FILE}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-  fs.writeFileSync(tempFile, JSON.stringify(state, null, 2), 'utf8');
-  fs.renameSync(tempFile, DB_FILE);
+  try {
+    const tempFile = `${DB_FILE}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+    fs.writeFileSync(tempFile, JSON.stringify(state, null, 2), 'utf8');
+    fs.renameSync(tempFile, DB_FILE);
+  } catch {
+    // Ephemeral disk writes are best-effort in serverless environments; Supabase Postgres is authoritative
+  }
   if (!skipCloudSnapshot) {
     scheduleDatabaseStateSyncToSupabase(state);
   }
@@ -1439,7 +1480,11 @@ export function saveBase64MediaFile(dataUrl: string): { filename: string; mimeTy
   if (!resolved.startsWith(UPLOADS_DIR + path.sep)) {
     return null;
   }
-  fs.writeFileSync(resolved, buffer);
+  try {
+    fs.writeFileSync(resolved, buffer);
+  } catch {
+    // Ephemeral disk write is best-effort; media is uploaded directly to Supabase Storage
+  }
   return { filename, mimeType, buffer };
 }
 

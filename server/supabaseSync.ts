@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import type {
   ActivityLogRecord,
@@ -254,6 +255,53 @@ export async function downloadMediaFromSupabase(
       buffer: Buffer.from(arrayBuffer),
       contentType: data.type || 'image/jpeg',
     };
+  } catch {
+    return null;
+  }
+}
+
+const SESSION_SECRET_PATH = 'system/session-secret.json';
+let cachedSharedSessionSecret: string | null = null;
+
+export async function getOrCreateSharedSessionSecret(): Promise<string | null> {
+  if (cachedSharedSessionSecret) return cachedSharedSessionSecret;
+  const client = getSupabaseAdmin();
+  if (!client) return null;
+
+  try {
+    await ensureBucket(client);
+    const { data, error } = await client.storage.from(MEDIA_BUCKET).download(SESSION_SECRET_PATH);
+    if (!error && data) {
+      const parsed = JSON.parse(await data.text()) as { secret?: unknown };
+      if (typeof parsed.secret === 'string' && parsed.secret.length >= 32) {
+        cachedSharedSessionSecret = parsed.secret;
+        return cachedSharedSessionSecret;
+      }
+    }
+
+    const generated = crypto.randomBytes(32).toString('hex');
+    const { error: uploadErr } = await client.storage
+      .from(MEDIA_BUCKET)
+      .upload(SESSION_SECRET_PATH, Buffer.from(JSON.stringify({ secret: generated }), 'utf8'), {
+        contentType: 'application/json',
+        upsert: false,
+      });
+
+    if (uploadErr) {
+      // Another instance may have created it concurrently — try downloading once more
+      const retry = await client.storage.from(MEDIA_BUCKET).download(SESSION_SECRET_PATH);
+      if (!retry.error && retry.data) {
+        const parsedRetry = JSON.parse(await retry.data.text()) as { secret?: unknown };
+        if (typeof parsedRetry.secret === 'string' && parsedRetry.secret.length >= 32) {
+          cachedSharedSessionSecret = parsedRetry.secret;
+          return cachedSharedSessionSecret;
+        }
+      }
+      return null;
+    }
+
+    cachedSharedSessionSecret = generated;
+    return cachedSharedSessionSecret;
   } catch {
     return null;
   }
