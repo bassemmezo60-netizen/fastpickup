@@ -21,6 +21,14 @@ export async function apiRequest<T>(
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    if (!res.ok) {
+      throw new Error(`خطأ في الاتصال بالخادم (${res.status}): مسار غير مدعوم أو غير موجود.`);
+    }
+    return {} as T;
+  }
+
   const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
   if (!res.ok) {
     const message = data.error || `خطأ في الاتصال بالخادم (${res.status})`;
