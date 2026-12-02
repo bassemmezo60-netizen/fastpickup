@@ -664,7 +664,7 @@ export function createApiApp(): express.Express {
     const freshUser = getFreshAuthUser(req.user!.id, req.user!.role);
     if (!freshUser) {
       clearSessionCookie(req, res);
-      res.status(401).json({ error: 'انتهت صلاحية الجلسة أو تم إيقاف الحساب.' });
+      res.status(401).json({ error: 'خطأ في المصادقة.' });
       return;
     }
     const refreshedToken = signToken(freshUser);
