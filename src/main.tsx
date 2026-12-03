@@ -18,7 +18,27 @@ console.error = (...args: unknown[]) => {
   }
 };
 
-registerSW({ immediate: true });
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations().then((registrations) => {
+    for (const registration of registrations) {
+      registration.update();
+    }
+  });
+}
+
+const updateSW = registerSW({
+  immediate: true,
+  onNeedRefresh() {
+    updateSW(true);
+  },
+  onRegisteredSW(swUrl, r) {
+    if (r) {
+      setInterval(() => {
+        void r.update();
+      }, 60 * 10500);
+    }
+  },
+});
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
