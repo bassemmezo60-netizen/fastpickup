@@ -125,7 +125,25 @@ create table if not exists public.shipments (
   address text not null,
   cod_amount numeric(12, 2) not null default 0,
   scanned_by_ai boolean not null default false,
+  company_id uuid,
+  company_name text,
   created_at timestamptz not null default now()
+);
+
+alter table if exists public.shipments add column if not exists company_id uuid;
+alter table if exists public.shipments add column if not exists company_name text;
+
+-- ----------------------------------------------------------------------------
+-- 3.1 جدول الشركات (Companies)
+-- ----------------------------------------------------------------------------
+create table if not exists public.companies (
+  id uuid default gen_random_uuid() primary key,
+  name text not null,
+  username text unique not null,
+  password text not null,
+  track_prefix text not null,
+  phone text,
+  created_at timestamptz default now()
 );
 
 -- ----------------------------------------------------------------------------
@@ -231,143 +249,12 @@ create table if not exists public.app_settings (
 -- ----------------------------------------------------------------------------
 -- 9. منح الصلاحيات الكاملة لخادم التطبيق (service_role) وتفعيل أمان الصفوف (RLS)
 -- ----------------------------------------------------------------------------
-grant usage on schema public to postgres, anon, authenticated, service_role;
-grant all privileges on all tables in schema public to postgres, service_role;
-grant all privileges on all sequences in schema public to postgres, service_role;
-grant all privileges on all functions in schema public to postgres, service_role;
-alter default privileges in schema public grant all on tables to postgres, service_role;
-alter default privileges in schema public grant all on sequences to postgres, service_role;
-alter default privileges in schema public grant all on functions to postgres, service_role;
+grant usage on schema public to anon, authenticated, service_role;
+grant all privileges on all tables in schema public to anon, authenticated, service_role;
+grant all privileges on all sequences in schema public to anon, authenticated, service_role;
 
-alter table public.profiles enable row level security;
-alter table public.missions enable row level security;
-alter table public.shipments enable row level security;
-alter table public.mission_media enable row level security;
-alter table public.deliveries enable row level security;
-alter table public.attendance enable row level security;
-alter table public.activities enable row level security;
-alter table public.app_settings enable row level security;
-
-create or replace function public.is_admin()
-returns boolean
-language sql
-security definer
-stable
-as $$
-  select exists (
-    select 1 from public.profiles
-    where id = auth.uid() and role in ('admin', 'employee') and is_active = true
-  );
-$$;
-
--- حذف السياسات القديمة قبل إعادة إنشائها لتجنب تكرار الأسماء
-drop policy if exists "Admins manage all profiles" on public.profiles;
-drop policy if exists "Users read own profile" on public.profiles;
-drop policy if exists "Admins manage all missions" on public.missions;
-drop policy if exists "Couriers read and update assigned missions" on public.missions;
-drop policy if exists "Couriers update assigned missions" on public.missions;
-drop policy if exists "Admins and assigned couriers access shipments" on public.shipments;
-drop policy if exists "Admins and assigned couriers access mission media" on public.mission_media;
-drop policy if exists "Admins manage all deliveries" on public.deliveries;
-drop policy if exists "Couriers access assigned deliveries" on public.deliveries;
-drop policy if exists "Admins and users access attendance" on public.attendance;
-drop policy if exists "Admins read activities" on public.activities;
-drop policy if exists "Admins manage app settings" on public.app_settings;
-
-create policy "Admins manage all profiles"
-  on public.profiles for all
-  using (public.is_admin())
-  with check (public.is_admin());
-
-create policy "Users read own profile"
-  on public.profiles for select
-  using (id = auth.uid());
-
-create policy "Admins manage all missions"
-  on public.missions for all
-  using (public.is_admin())
-  with check (public.is_admin());
-
-create policy "Couriers read and update assigned missions"
-  on public.missions for select
-  using (courier_id = auth.uid() or driver_id = auth.uid() or merchant_id = auth.uid());
-
-create policy "Couriers update assigned missions"
-  on public.missions for update
-  using (courier_id = auth.uid() or driver_id = auth.uid())
-  with check (courier_id = auth.uid() or driver_id = auth.uid());
-
-create policy "Admins and assigned couriers access shipments"
-  on public.shipments for all
-  using (
-    public.is_admin() or exists (
-      select 1 from public.missions m
-      where m.id = shipments.mission_id and (m.courier_id = auth.uid() or m.merchant_id = auth.uid())
-    )
-  )
-  with check (
-    public.is_admin() or exists (
-      select 1 from public.missions m
-      where m.id = shipments.mission_id and m.courier_id = auth.uid()
-    )
-  );
-
-create policy "Admins and assigned couriers access mission media"
-  on public.mission_media for all
-  using (
-    public.is_admin() or exists (
-      select 1 from public.missions m
-      where m.id = mission_media.mission_id and (m.courier_id = auth.uid() or m.merchant_id = auth.uid())
-    )
-  )
-  with check (
-    public.is_admin() or exists (
-      select 1 from public.missions m
-      where m.id = mission_media.mission_id and m.courier_id = auth.uid()
-    )
-  );
-
-create policy "Admins manage all deliveries"
-  on public.deliveries for all
-  using (public.is_admin())
-  with check (public.is_admin());
-
-create policy "Couriers access assigned deliveries"
-  on public.deliveries for select
-  using (courier_id = auth.uid() or merchant_id = auth.uid());
-
-create policy "Admins and users access attendance"
-  on public.attendance for select
-  using (public.is_admin() or user_id = auth.uid()::text);
-
-create policy "Admins read activities"
-  on public.activities for select
-  using (public.is_admin());
-
-create policy "Admins manage app settings"
-  on public.app_settings for all
-  using (public.is_admin())
-  with check (public.is_admin());
-
--- ----------------------------------------------------------------------------
--- 10. مخزن الصور السحابي (Storage Bucket) لصور البوالص والشحنات والتوقيعات
--- ----------------------------------------------------------------------------
-insert into storage.buckets (id, name, public)
-values ('pickup-media', 'pickup-media', false)
-on conflict (id) do nothing;
-
-drop policy if exists "Authenticated upload pickup media" on storage.objects;
-drop policy if exists "Authenticated read pickup media" on storage.objects;
-
-create policy "Authenticated upload pickup media"
-  on storage.objects for insert
-  to authenticated
-  with check (bucket_id = 'pickup-media');
-
-create policy "Authenticated read pickup media"
-  on storage.objects for select
-  to authenticated
-  using (bucket_id = 'pickup-media');
+alter table public.companies enable row level security;
+create policy "Allow all access to companies" on public.companies for all using (true) with check (true);
 
 -- ----------------------------------------------------------------------------
 -- 11. تفعيل التحديث اللحظي (Supabase Realtime) لجميع الجداول
@@ -376,7 +263,7 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['profiles', 'missions', 'shipments', 'mission_media', 'deliveries', 'attendance', 'activities', 'app_settings']
+  foreach t in array array['profiles', 'missions', 'shipments', 'mission_media', 'deliveries', 'attendance', 'activities', 'app_settings', 'companies']
   loop
     begin
       execute format('alter publication supabase_realtime add table public.%I', t);

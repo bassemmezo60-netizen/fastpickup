@@ -1,4 +1,14 @@
-export type UserRole = 'admin' | 'employee' | 'courier' | 'driver' | 'merchant';
+export type UserRole = 'admin' | 'employee' | 'courier' | 'driver' | 'merchant' | 'company';
+
+export interface Company {
+  id: string;
+  name: string;
+  username: string;
+  password?: string;
+  trackPrefix: string;
+  phone?: string;
+  createdAt: string;
+}
 
 export type EmployeePermission =
   | 'qr_center'
@@ -16,7 +26,8 @@ export type EmployeePermission =
   | 'fleet_merchants'
   | 'diagnostics'
   | 'users_mgmt'
-  | 'settings';
+  | 'settings'
+  | 'companies';
 
 export type MissionType = 'pickup' | 'pull' | 'return';
 
@@ -127,6 +138,8 @@ export interface ShipmentItem {
   address: string;
   codAmount: number;
   scannedByAi: boolean;
+  companyId?: string;
+  companyName?: string;
   createdAt: string;
 }
 
