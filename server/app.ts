@@ -108,9 +108,9 @@ const MEDIA_SIG_TTL_MS = 1000 * 60 * 60 * 24; // 24 hours
 const SSE_TICKET_TTL_MS = 30_000;
 
 function getSessionSecret(): string {
+function getSessionSecret(): string {
   return process.env.SESSION_SECRET?.trim() || resolvedSharedSecret || EPHEMERAL_FALLBACK_SECRET;
 }
-
 interface SseClient {
   id: string;
   user: AuthUser;
